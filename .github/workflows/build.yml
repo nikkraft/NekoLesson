@@ -1,0 +1,47 @@
+name: Build APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip project
+        run: unzip -o project.zip
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+
+      - name: Keystore
+        env:
+          KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          SP: ${{ secrets.STORE_PASSWORD }}
+          KA: ${{ secrets.KEY_ALIAS }}
+          KP: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/neko.jks"
+            { echo "STORE_PASSWORD=$SP"; echo "KEY_ALIAS=$KA"; echo "KEY_PASSWORD=${KP:-$SP}"; } >> "$GITHUB_ENV"
+          else
+            echo "Секретов нет: подписываю временным ключом (обновления поверх не встанут)"
+            keytool -genkeypair -keystore "$RUNNER_TEMP/neko.jks" -storepass nekolesson -keypass nekolesson \
+              -alias neko -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=NekoLesson"
+            { echo "STORE_PASSWORD=nekolesson"; echo "KEY_ALIAS=neko"; echo "KEY_PASSWORD=nekolesson"; } >> "$GITHUB_ENV"
+          fi
+          echo "KEYSTORE_PATH=$RUNNER_TEMP/neko.jks" >> "$GITHUB_ENV"
+
+      - run: gradle assembleRelease --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NekoLesson-apk
+          path: app/build/outputs/apk/release/*.apk 
