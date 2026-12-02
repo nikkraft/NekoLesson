@@ -29,7 +29,7 @@ jobs:
           KP: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ -n "$KS_B64" ]; then
-            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/neko.jks"
+            echo "$KS_B64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/neko.jks" || { echo "KEYSTORE_BASE64 вставлен неверно: нужна одна строка из keystore_base64_only.txt"; exit 1; }
             { echo "STORE_PASSWORD=$SP"; echo "KEY_ALIAS=$KA"; echo "KEY_PASSWORD=${KP:-$SP}"; } >> "$GITHUB_ENV"
           else
             echo "Секретов нет: подписываю временным ключом (обновления поверх не встанут)"
@@ -39,7 +39,21 @@ jobs:
           fi
           echo "KEYSTORE_PATH=$RUNNER_TEMP/neko.jks" >> "$GITHUB_ENV"
 
-      - run: gradle assembleRelease --no-daemon
+      - name: Build
+        run: |
+          set -o pipefail
+          gradle assembleRelease --no-daemon --console=plain 2>&1 | tee build.log
+
+      - name: Show compile errors
+        if: failure()
+        run: |
+          grep -E '^e: ' build.log | head -40 || true
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: build-log
+          path: build.log
 
       - uses: actions/upload-artifact@v4
         with:
